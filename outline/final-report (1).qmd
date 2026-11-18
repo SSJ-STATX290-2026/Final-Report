@@ -1,0 +1,435 @@
+---
+title: "Systematic Versus Random Error in State-Level U.S. Presidential Polls"
+subtitle: "A comparison of the 2012 and 2016 elections"
+author: "STATX290 Project Team"
+format:
+  pdf:
+    documentclass: article
+    geometry: margin=1in
+    number-sections: true
+    colorlinks: true
+    toc: false
+  html:
+    toc: true
+    number-sections: true
+execute:
+  echo: false
+  warning: false
+  message: false
+  cache: false
+editor: source
+---
+
+<!--
+STATX290 FINAL REPORT TEMPLATE — based on the supplied outline (9 Nov 2026).
+Target: ~1,950 words main text, 4 figures, 4 tables.
+Research question, section order, model plan, and requirements follow the original.
+IMPORTANT: This is a writing scaffold, NOT a finished report or verified analysis.
+Replace all [TODO ...] sections with prose/statistics supported by team data.
+Compute ALL reported statistics in the setup/analysis scripts; use inline R values.
+Main-text chunks must use echo: false. Show only key model code in appendix.
+Do not assert the example outcomes in the source outline without checking data.
+Suggested repository layout:
+  data/raw/                 original data, unchanged
+  data/clean/               generated cleaning output
+  R/01-clean.R              documented data cleaning
+  R/02-analysis.R           statistical analyses
+  final-report.qmd          this file
+  report-references.bib     checked citations (optional until available)
+  README.md  renv.lock  .lintr
+-->
+
+```{r}
+#| label: setup
+#| include: false
+# Once your analysis files are ready, uncomment and adapt the next lines:
+# library(dplyr)
+# library(ggplot2)
+# library(modelsummary)
+# library(knitr)
+# source("R/01-clean.R")
+# source("R/02-analysis.R")
+#
+# Define all values cited in the narrative as named R objects:
+# n_polls <- nrow(analysis_polls)
+# n_state_years <- dplyr::n_distinct(analysis_polls$state_year)
+# share_state_year <- ...
+# resid_sd <- ...
+# sampling_sd <- ...
+# reduction_2012 <- ...
+# reduction_2016 <- ...
+# report p-values, CIs, ORs, and AUC from fitted models, not typed constants.
+```
+
+# Executive summary {.unnumbered}
+
+<!-- Target ~200 words. Write last. No code or technical jargon.
+Sentence 1: the question and 2016 motivation.
+Sentence 2: number of polls, 180-day window, HuffPost Pollster / MEDSL.
+Sentence 3: state-year clustering, polling-organisation effects, previous lean.
+Sentences 4–5: 2–3 actual numerical results from inline R objects.
+Sentence 6: practical meaning and two-election limitation. -->
+
+[TODO: Insert a self-contained executive summary after results have been verified.]
+
+# Introduction {#sec-intro}
+
+<!-- Target ~250 words. Do not repeat the exploratory data analysis or cleaning log.
+P1: why state polling affects decisions; 2016 failures; published sampling MOE.
+P2: Shirani-Mehr et al. (2018); Walsh, Dolfin & DiNardo (2009);
+    Kennedy et al. (2018); Gelman et al. (2016); Jennings & Wlezien (2018).
+    Gap: earlier shared-error analysis did not include 2016.
+P3: link briefly to the midterm exploratory findings; clear RQ; roadmap.
+Verify all citations and bibliography details before submission. -->
+
+State-level presidential polls influence public expectations and campaign decisions. Unlike an individual poll's reported sampling margin of error, error shared across polls of the same state and election cannot necessarily be reduced by conducting more polls.
+
+**Research question:** How much of the state-level polling error in the 2012 and 2016 U.S. presidential elections was systematic rather than random?
+
+We examine (a) the proportion of variation associated with the state and election, polling organisation, and residual poll-to-poll noise; (b) the relationship between shared error and a state's previous-election partisan lean, and whether it differed by year; and (c) the consequences for aggregating polls and identifying state winners.
+
+[TODO: Add concise, properly cited literature context and the contribution, then refer to @sec-method, @sec-results and @sec-discussion.]
+
+# Method {#sec-method}
+
+## Data
+
+<!-- Target ~250 words for the Data subsection.
+Source: archived HuffPost Pollster toplines (via pollstR), not respondent-level data.
+Outcomes: MIT Election Data and Science Lab (MEDSL), 1976–2024.
+Unit: one published state poll. Final 180 days before Election Day
+(6 Nov 2012 and 8 Nov 2016). Counts must come from the R setup.
+Prior election lean: 2008 for 2012 polls; 2012 for 2016 polls.
+Pollster = actual polling organisation, not media sponsor;
+<10 polls grouped 'Other'; sensitivity tests 10/20/no grouping.
+Cleaning: multi-state publications flagged; fusion-vote totals by candidate;
+invalid sample sizes made missing; unreported undecided shares not zero;
+margin error primary, two-party definition sensitivity. -->
+
+We analyse published state-level presidential polling toplines from HuffPost Pollster for polls ending within 180 days of Election Day in 2012 and 2016. Certified results are drawn from the MIT Election Data and Science Lab (MEDSL). Each observation represents one published poll for one state. [TODO: Insert the actual numbers of polls, state-years and polling organisations using inline R calculations.]
+
+Polling error is the difference between the Democratic-minus-Republican margin reported by the poll and the corresponding certified election margin:
+
+$$
+ e_{i,s,t} = (\widehat{p}_{D,i,s,t} - \widehat{p}_{R,i,s,t})
+             - (p_{D,s,t} - p_{R,s,t}).
+$$ {#eq-poll-error}
+
+Positive values in @eq-poll-error indicate that a poll overstated the Democratic margin. Previous-election partisan lean is the Republican two-party margin from the prior presidential election, rather than from the current outcome, to prevent leakage of the outcome into the predictor.
+
+[TODO: Explain polling-organisation grouping and the five cleaning choices in prose, with a reference to @sec-app-data.]
+
+```{r}
+#| label: tbl-variables
+#| tbl-cap: "Variable dictionary for the poll-level and state-year analyses; source and units are shown for each measure."
+#| echo: false
+# A source-and-variable dictionary is descriptive, so it does not require raw data.
+variable_dictionary <- data.frame(
+  "Variable" = c(
+    "Election year", "State", "Polling organisation",
+    "Poll end date / days before Election Day", "Sample size",
+    "Population surveyed", "Survey mode",
+    "Democratic and Republican poll support",
+    "Certified candidate votes and total votes",
+    "Polling error", "Absolute error", "Previous-election partisan lean",
+    "Wrong winner indicator"
+  ),
+  "Source" = c(
+    rep("HuffPost Pollster", 8), "MEDSL",
+    rep("Derived from poll and results data", 4)
+  ),
+  "Meaning" = c(
+    "Election to which the poll relates",
+    "State surveyed", "Organisation carrying out the survey",
+    "Fieldwork end and elapsed time to election",
+    "Reported number of respondents",
+    "Likely voters, registered voters, or adults",
+    "Reported collection method",
+    "Topline support for each major candidate",
+    "Certified vote totals by candidate",
+    "Poll margin minus certified election margin",
+    "Absolute value of polling error",
+    "Previous election's Republican two-party margin",
+    "Whether the poll's leader differed from the winner"
+  ),
+  "Type / unit" = c(
+    "Categorical", "Categorical", "Categorical", "Date / days",
+    "Respondents", "Categorical", "Categorical", "Percentage points",
+    "Votes", "Percentage points", "Percentage points",
+    "Percentage points", "Binary"
+  ),
+  "Analysis role" = c(
+    "Grouping / predictor", "Grouping", "Predictor",
+    "Predictor", "Sampling-error benchmark",
+    "Predictor", "Description / sensitivity",
+    "Error input", "Error input", "Outcome",
+    "Outcome / summary", "Predictor", "Logistic outcome"
+  ), check.names = FALSE
+)
+knitr::kable(variable_dictionary, format = "pipe", row.names = FALSE)
+```
+
+```{r}
+#| label: tbl-descriptive
+#| tbl-cap: "Descriptive statistics by election year for polls ending within 180 days of Election Day."
+#| eval: false
+#| echo: false
+# TODO: replace stats_by_year with an actual table computed in R/02-analysis.R.
+# Columns: year, polls, states, polling organisations, median sample size,
+# mean signed error, mean absolute error, expected sampling SD.
+knitr::kable(stats_by_year, digits = 2)
+```
+
+[TODO: Discuss uneven state coverage, including the states unrepresented in 2012, and cite an appendix coverage figure.]
+
+## Statistical methods
+
+<!-- Target ~250 words. Significance level 0.05; lm() and glm().
+(a) Poll level: M0 intercept only; M1 state×year; M2 + polling organisation;
+    M3 + days before Election Day + surveyed population.
+    Nested F-tests, Type II ANOVA, AIC/BIC, delta R² / adjusted R².
+    Pollster: sum-to-zero/deviation coding. Holm adjusted CIs/tests
+    if discussing specific organisations. No stepwise model selection.
+(b) State-year level: weighted mean error ~ previous lean × year;
+    2012 treatment reference; weighted by number of polls; unweighted check.
+    Interaction F-test; across-year r and persistence regression.
+(c) State-year averaging: require at least 3 polls. Logistic regression:
+    outcome wrong winner; prior absolute election margin + year (+days);
+    report OR, 95% CI, ROC and AUC.
+Assumptions: residual/fitted, QQ, scale-location, Cook's distance;
+    independence and influence sensitivity; binned logistic residuals. -->
+
+Three complementary analyses answer the three parts of the research question. First, nested poll-level linear models partition explained variation into state-election context, polling-organisation effects and additional survey characteristics. Models are selected in advance from the research question rather than by stepwise selection, and compared using nested tests and information criteria.
+
+For comparison with the residual standard deviation, a simple-random-sampling benchmark for a two-candidate poll margin is approximately
+
+$$
+  \operatorname{SD}_{\mathrm{sampling}} \approx \frac{100}{\sqrt{n}}
+  \text{ percentage points}.
+$$ {#eq-sampling-sd}
+
+Second, state-year mean error is regressed on previous-election Republican lean, election year and their interaction, weighted by the number of polls; an unweighted model and a cross-election persistence analysis provide checks. Third, we compare state-year poll averaging with individual polls and use logistic regression to model the probability that a poll names the wrong winner, using previous-election competitiveness.
+
+[TODO: State precise model comparisons, coding choices, the significance level, diagnostic checks and all relevant assumptions. Full specifications should appear in @sec-app-models.]
+
+# Results {#sec-results}
+
+<!-- Target ~500 words total; write results in order (a), (b), (c).
+Do NOT copy numerical examples from the outline as factual results.
+Use effect sizes, 95% CIs, and state clear differences between statistical
+and practical significance. All claims must be reproduced in R. -->
+
+## Where does polling error arise?
+
+[TODO: Open with the actual percentage explained by state × year, and the additional share explained by the polling organisation.]
+
+```{r}
+#| label: fig-clusters
+#| fig-cap: "Within each election year, published state-poll errors cluster around state-specific offsets. Horizontal position gives Democratic-margin polling error (percentage points); rows are full state names. Grey points are polls, black points show state means with 95% confidence intervals, and the dashed line marks zero. [TODO: insert sample n, 2012/2016 window, inclusion rule, and an evidence-based takeaway.]"
+#| fig-width: 7.5
+#| fig-height: 7.5
+#| eval: false
+#| echo: false
+# TODO: ggplot: separate facet per year, full state names, grey poll points,
+# state means and horizontal 95% CIs, x=0 dashed reference.
+# Show states with >= 5 polls if the full figure would be overcrowded.
+```
+
+```{r}
+#| label: tbl-nested
+#| tbl-cap: "Poll-level nested-model comparison (M0–M3). The sampling-error benchmark is reported in the table note."
+#| eval: false
+#| echo: false
+# TODO: compute table from nested models in R/02-analysis.R.
+# Columns: parameters, R², adjusted R², residual SD, AIC, BIC,
+# nested-comparison F (df) and p-value.
+knitr::kable(nested_comparison)
+```
+
+[TODO: Refer to @fig-clusters and @tbl-nested, compare residual and expected sampling SD, and discuss the polling-organisation effect versus BIC. Refer to appendix house-effects and sensitivity analyses.]
+
+## Is shared error associated with previous partisan lean?
+
+[TODO: Give the actual coefficient per 10 percentage points, 2016 shift, interaction test, Pearson correlation, and sensitivity without District of Columbia.]
+
+```{r}
+#| label: fig-lean
+#| fig-cap: "State mean polling error is compared with Republican two-party lean at the previous election. The axes give percentage-point margins; points represent state-years, point size is number of polls, year is identified by shape and line type, fitted lines are weighted regressions with 95% confidence bands, and zero error is dashed. [TODO: add n, time window and numerical takeaway.]"
+#| fig-width: 7.5
+#| fig-height: 5.0
+#| eval: false
+#| echo: false
+# TODO: weighted ggplot scatter/fit; use ggrepel for Michigan,
+# Pennsylvania, Wisconsin, Ohio and Florida; do not use red/blue for years.
+```
+
+```{r}
+#| label: tbl-state
+#| tbl-cap: "State-year regression estimates: additive, interaction and cross-election persistence specifications. Estimates have 95% confidence intervals."
+#| eval: false
+#| echo: false
+# TODO: modelsummary models with coef_map and gof_map (N, R², AIC),
+# readable lean per 10-point labels, and 2012 as treatment reference.
+# modelsummary::modelsummary(list("Additive"=..., "Interaction"=...,
+#                                "Persistence"=...), statistic="conf.int")
+```
+
+[TODO: Refer to @fig-lean and @tbl-state. State effect sizes, uncertainty and interaction results.]
+
+## What are the practical consequences?
+
+[TODO: State the year-specific percentage reduction from averaging, limited to state-years with at least three polls.]
+
+```{r}
+#| label: fig-averaging
+#| fig-cap: "Averaging polls is compared with the average absolute error of individual polls in each state and election. For each state, linked endpoints show the two measures in percentage points, with separate year panels. [TODO: include state-year n and the observed reduction for each year.]"
+#| fig-width: 7.5
+#| fig-height: 7
+#| eval: false
+#| echo: false
+# TODO: dumbbell plot; one line per state and year; annotate mean reductions.
+# State-years must have >=3 polls.
+```
+
+```{r}
+#| label: fig-wrongcall
+#| fig-cap: "Predicted probability of naming the wrong state winner is plotted against the absolute previous-election two-party margin (percentage points). Separate line types show 2012 and 2016, with 95% confidence bands and poll-density rugs. [TODO: add n, inclusion criteria and verified takeaway.]"
+#| fig-width: 7.5
+#| fig-height: 5
+#| eval: false
+#| echo: false
+# TODO: predicted probabilities from binomial glm with confidence bands;
+# different line types for year; include rug and state sample description.
+```
+
+[TODO: Refer to @fig-averaging and @fig-wrongcall. Give odds ratios for 2016 and five-point change in closeness, 95% CIs, AUC, and appendix ROC curve. Include diagnostic summary pointing to @sec-app-checks.]
+
+# Discussion {#sec-discussion}
+
+<!-- Target ~500 words.
+P1 (~100): answer RQ + a/b/c using actual results.
+P2 (~120): literature links; compare margin and vote-share measurement;
+    potential education weighting and differential nonresponse are NOT tested.
+    agreement vs accuracy, possible 2020 AAPOR context.
+P3 (~80): correlated errors, uncertainty and limitations of averaging.
+P4 (~150): 2 elections, observational study, confounding, poll selection,
+    repeated/multi-state dependence, missing design/weighting information,
+    simple random sampling benchmark, polling ethics.
+P5 (~50): 2020/2024 out-of-sample; ACS education; respondent-level data.
+Use 'associated with' and 'consistent with', NEVER 'caused' or 'proved'. -->
+
+[TODO: Answer the research question with measured quantities, not merely "many variables impact accuracy".]
+
+[TODO: Compare with the cited literature, distinguish shared error from sampling error, and explain what poll averaging can and cannot correct.]
+
+[TODO: Evaluate each limitation and the direction of possible bias; explicitly address two-election generalisability, selection, confounding, independence, measurement and design effects.]
+
+[TODO: Conclude with practical implications, ethics and future research.]
+
+# References {.unnumbered}
+
+<!-- Create and verify report-references.bib, then add to YAML:
+     bibliography: report-references.bib
+     and use standard [@citation-key] references in Introduction/Discussion.
+Required source checks: MEDSL US President 1976–2024, DOI
+10.7910/DVN/42MVDX; pollstR; HuffPost Pollster; Shirani-Mehr et al. (2018);
+Kennedy et al. (2018); Walsh, Dolfin & DiNardo (2009);
+Gelman et al. (2016); Jennings & Wlezien (2018);
+AAPOR 2020 polling task force (2021); R software and package citations.
+Do not enter unverified DOI, page or author details. -->
+
+[TODO: Insert checked bibliography and activate citation processing.]
+
+# Statistical appendix {#sec-appendix}
+
+## A. Data preparation {#sec-app-data}
+
+[TODO: Log every cleaning choice, count retained rows after each step, add state-code dictionary and coverage figure; identify original raw sample and final analytic sample.]
+
+```{r}
+#| label: app-clean-code
+#| eval: false
+#| echo: true
+# Run the documented cleaning pipeline in a fresh R session.
+source("R/01-clean.R")
+```
+
+## B. Model specification {#sec-app-models}
+
+<!-- Define symbols carefully; these formulas express model structure, not estimates. -->
+
+$$
+\begin{aligned}
+ M0: \quad e_i &= \beta_0 + \varepsilon_i,\\
+ M1: \quad e_i &= \beta_0 + \alpha_{\mathrm{state}(i),\mathrm{year}(i)} + \varepsilon_i,\\
+ M2: \quad e_i &= \beta_0 + \alpha_{\mathrm{state}(i),\mathrm{year}(i)}
+                        + \gamma_{\mathrm{pollster}(i)} + \varepsilon_i,\\
+ M3: \quad e_i &= \beta_0 + \alpha_{\mathrm{state}(i),\mathrm{year}(i)}
+                        + \gamma_{\mathrm{pollster}(i)}
+                        + \delta\,\mathrm{days}_i
+                        + \eta_{\mathrm{population}(i)} + \varepsilon_i.
+\end{aligned}
+$$ {#eq-nested-models}
+
+$$
+ \overline e_{s,t} = \beta_0 + \beta_1\,\mathrm{Lean}_{s,t-1}
+ + \beta_2 I(t=2016)
+ + \beta_3\,\mathrm{Lean}_{s,t-1}I(t=2016)
+ + \varepsilon_{s,t}.
+$$ {#eq-state-model}
+
+$$
+ \operatorname{logit}\Pr(\mathrm{wrong}_i=1)
+ = \theta_0 + \theta_1 |\mathrm{Lean}_{s,t-1}|
+ + \theta_2 I(t=2016) + \theta_3\,\mathrm{days}_i.
+$$ {#eq-logistic-model}
+
+[TODO: Document deviation coding for polling organisations, 2012 treatment reference, state weights, multiple comparison adjustment, and whether days are in the final logistic model.]
+
+```{r}
+#| label: app-model-code
+#| eval: false
+#| echo: true
+# Reproduce models and all numerical results after cleaning.
+source("R/02-analysis.R")
+# TODO: show the key lm()/glm() calls here, with comments explaining why.
+```
+
+## C. Full model output
+
+[TODO: Add full models and 95% CIs, Type II ANOVA, house-effects confidence intervals with Holm correction, logistic odds ratios and ROC curve.]
+
+## D. Assumption checks {#sec-app-checks}
+
+[TODO: Include residual versus fitted, normal QQ, scale-location, Cook's distance for poll and state models; logistic binned residuals and influential observations. Report whether conclusions change when issues are addressed.]
+
+## E. Sensitivity analyses
+
+[TODO: One consolidated table: exclude surveys published for multiple states; group organisations using 10 / 20 / no threshold; two-party error; drop DC; last 30 days only; optionally mixed effects. Explain which findings remain stable.]
+
+## F. Computational environment
+
+```{r}
+#| label: app-session
+#| echo: false
+#| results: asis
+if (requireNamespace("knitr", quietly = TRUE)) {
+  print(knitr::kable(data.frame(
+    Item = c("R version", "Platform"),
+    Value = c(getRversion() |> as.character(), R.version$platform)
+  )))
+}
+```
+
+Reproduction workflow, after the repository has all raw data and the expected dependencies:
+
+```bash
+Rscript -e 'renv::restore()'
+quarto render final-report.qmd --to pdf
+```
+
+<!-- Before submitting, ask a team member who did not write the code to
+clone the repository, restore dependencies, and reproduce the output.
+Keep original data unchanged and annotate each modelling choice.
+Lint with lintr::lint_dir() and format with styler.
+-->
