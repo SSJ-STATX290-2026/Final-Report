@@ -1,0 +1,3 @@
+Year,Polls,States polled,Polling organisations,Median sample size,Mean error (pts),Mean absolute error (pts),Expected sampling SD (pts),Polls naming wrong winner (%)
+2012,961,45,126,729,-1.2311708453513674,3.696461492656336,3.9088214026792003,12.51372118551041
+2016,1143,51,134,700,4.851237894644833,6.655871127069895,4.293597278444052,26.94063926940639

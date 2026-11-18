@@ -1,0 +1,14 @@
+Variable,Source,Meaning,Type / units,Role
+Election year,Poll files,2012 or 2016 presidential election,Categorical (2 levels; reference 2012),"Grouping, predictor"
+State,Poll files,State polled (50 states + DC),Categorical,Grouping
+Polling organisation,Poll files,"Firm that ran the poll, sponsors removed; < 10 polls grouped as 'Other'",Categorical (35 levels),Predictor (house effect)
+Days before Election Day,Poll files,Election day minus last fieldwork day,"Count (days, 0-180)",Control
+Population surveyed,Poll files,"Likely voters, registered voters or adults",Categorical (reference: likely voters),Control
+Sample size,Poll files,Number of respondents,Count,Sampling benchmark
+Democratic / Republican support,Poll files,Share naming each major-party nominee,Percent,Builds the outcome
+Certified votes,MEDSL results,"Votes for each nominee, summed over ballot lines",Count,Builds the outcome
+Polling error,Derived,Poll two-party margin (D - R) minus certified two-party margin; positive = too favourable to the Democrat,Percentage points,"Outcome (a), (b)"
+Absolute error,Derived,"Size of the polling error, ignoring direction",Percentage points,Outcome (c)
+Partisan lean,Derived,Republican two-party margin at the previous election (2008 for 2012; 2012 for 2016),Percentage points,Predictor (b)
+Closeness,Derived,Absolute two-party margin at the previous election,Percentage points,Predictor (c)
+Wrong winner,Derived,Poll's leader was not the certified winner (ties excluded),Binary (1 = wrong),Outcome (c)

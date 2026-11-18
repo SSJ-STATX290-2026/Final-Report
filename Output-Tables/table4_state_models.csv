@@ -1,0 +1,10 @@
+term,Additive,Interaction,Persistence
+Intercept,"0.02 [-0.94, 0.98]","-0.07 [-1.25, 1.11]","5.23 [4.15, 6.32]"
+Republican lean (per 10 pts),"1.44 [1.02, 1.85]","1.33 [0.45, 2.21]",NA
+2016 (vs 2012),"4.89 [3.63, 6.15]","4.98 [3.54, 6.42]",NA
+Lean x 2016,NA,"0.13 [-0.87, 1.14]",NA
+2012 state error (per 1 pt),NA,NA,"0.40 [0.12, 0.67]"
+"Republican lean, 2012 result (per 10 pts)",NA,NA,"1.27 [0.77, 1.77]"
+States (n),96,96,45
+R2,0.61,0.61,0.58
+AIC,532.1,534,247.4
