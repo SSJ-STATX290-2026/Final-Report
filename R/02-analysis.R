@@ -1,7 +1,5 @@
 # 02-analysis.R
-# Loads the cleaned files and builds the data frames and helper functions that
-# final-report.qmd uses. The models themselves are fitted in the report, in
-# labelled chunks that are printed in the statistical appendix.
+
 
 library(dplyr)
 library(tidyr)
@@ -146,8 +144,7 @@ reg_table <- function(models, terms, digits = 2, vcovs = NULL, exponentiate = FA
   cbind(Term = as.vector(rbind(unname(terms), "")), out)
 }
 
-# Year is shown by shape and line type as well as colour, and never in red or
-# blue, which are reserved for party direction.
+
 year_colours <- c("2012" = "#E69F00", "2016" = "#5D3A9B")
 year_shapes <- c("2012" = 16, "2016" = 17)
 year_lines <- c("2012" = "solid", "2016" = "longdash")
@@ -227,10 +224,7 @@ key_numbers <- function(data, threshold = org_threshold, response = "error") {
   )
 }
 
-# Regression table for the report. Uses modelsummary (tinytable backend, which
-# renders cleanly to PDF) with readable term names and only the fit statistics
-# we discuss. If modelsummary is not installed, the same table is built with
-# reg_table() and kableExtra so the report still renders.
+
 model_table <- function(models, terms, gof, vcovs = NULL, exponentiate = FALSE,
                         digits = 2, fallback_fit = NULL) {
   if (requireNamespace("modelsummary", quietly = TRUE)) {
