@@ -1,0 +1,500 @@
+---
+title: "How Much of the Error in 2012 and 2016 U.S. State Presidential Polls Was Systematic Rather Than Random?"
+author:
+  - "Yetong Liang (a1871938)"
+  - "Sahani Jagpal (a1923326)"
+  - "Sarah Binte Rawnak (a1963649)"
+  - "Shenyu Huang (a1989979)"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  pdf:
+    documentclass: scrartcl
+    papersize: a4
+    fontsize: 12pt
+    geometry:
+      - margin=2.5cm
+    linestretch: 1.15
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    fig-pos: "H"
+    tbl-pos: "H"
+    tbl-cap-location: top
+    colorlinks: true
+    linkcolor: "black"
+    citecolor: "black"
+    urlcolor: "blue"
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{float}
+        \floatplacement{table}{H}
+        \usepackage{array}
+        \usepackage{makecell}
+        \usepackage{threeparttable}
+        \addtokomafont{caption}{\small}
+        \setkomafont{captionlabel}{\small\bfseries}
+        \addtokomafont{disposition}{\rmfamily}
+        \setlength{\emergencystretch}{3em}
+bibliography: report-references.bib
+csl: apa.csl
+link-citations: true
+execute:
+  echo: false
+  warning: false
+  message: false
+editor: source
+---
+
+```{r}
+#| label: setup
+# All chunks run from the project root, so paths such as "data/clean" work.
+knitr::opts_knit$set(root.dir = normalizePath(".."))
+```
+
+```{r}
+#| label: load-results
+suppressPackageStartupMessages({
+  library(tidyverse)
+  library(sandwich)
+  library(kableExtra)
+})
+
+# Folders written by R/Combination.qmd. The report only reads the results saved there.
+paths <- list(clean = "data/clean", tables = "output/tables", models = "output/models")
+if (!all(file.exists(file.path(paths$models, c("sensitivity.rds", "settings.rds"))))) {
+  stop("Saved results not found. Open R/Combination.qmd, choose Run All, then render this file again.")
+}
+
+# Thresholds set in R/Combination.qmd (Part 0), read back so the text quotes the same values.
+settings <- readRDS(file.path(paths$models, "settings.rds"))
+min_polls_pollster <- settings$min_polls_pollster
+min_polls_average  <- settings$min_polls_average
+min_polls_figure1  <- settings$min_polls_figure1
+
+nice_state <- function(x) str_replace(str_to_title(x), " Of ", " of ")
+
+desc <- readRDS(file.path(paths$models, "descriptives.rds"))
+ra   <- readRDS(file.path(paths$models, "analysis_a.rds"))
+rb   <- readRDS(file.path(paths$models, "analysis_b.rds"))
+rc   <- readRDS(file.path(paths$models, "analysis_c.rds"))
+rs   <- readRDS(file.path(paths$models, "sensitivity.rds"))
+
+# Formatting helpers: every number in the text comes from these objects.
+f0  <- function(x) formatC(x, format = "f", digits = 0, big.mark = ",")
+f1  <- function(x) formatC(x, format = "f", digits = 1)
+f2  <- function(x) formatC(x, format = "f", digits = 2)
+pct <- function(x, d = 0) paste0(formatC(100 * x, format = "f", digits = d), "%")
+pv  <- function(p) ifelse(is.na(p), "",
+                          ifelse(p < 0.001, "p < 0.001", paste0("p = ", formatC(p, format = "f", digits = 3))))
+ci  <- function(lo, hi, d = 2) paste0("95% CI ", formatC(lo, format = "f", digits = d),
+                                      " to ", formatC(hi, format = "f", digits = d))
+
+# ---- values quoted in the text --------------------------------------------
+n_polls <- desc$n_polls
+n12 <- desc$n_polls_year$n[desc$n_polls_year$year == 2012]
+n16 <- desc$n_polls_year$n[desc$n_polls_year$year == 2016]
+by12 <- filter(ra$by_year, year == "2012"); by16 <- filter(ra$by_year, year == "2016")
+t3 <- ra$table3
+lean   <- filter(rb$add, term == "lean10")
+shift  <- filter(rb$add, term == "year2016")
+fint   <- rb$f_interaction
+p_int_unw <- filter(rb$int_unw, term == "lean10:year2016")$p.value
+cp     <- rb$cor_persist
+pers   <- filter(rb$persist, term == "mean_error_2p_2012")
+red12  <- filter(rc$avg_by_year, year == "2012")$reduction_overall
+red16  <- filter(rc$avg_by_year, year == "2016")$reduction_overall
+tred   <- rc$t_reduction
+or16   <- filter(rc$or_table, term == "year2016")
+orcl   <- filter(rc$or_table, term == "closeness5")
+f_year <- filter(rc$drop1_qb, term == "year")
+rr_close <- filter(rs$coverage_rr, term == "closeness10")
+conv   <- rs$convergence
+sens   <- rs$sensitivity
+n_house_sig <- sum(ra$house$p_holm < 0.05)
+
+# states drawn in Figure 1: how many lean Republican in 2012, largest 2016 errors
+fig1_states <- read_csv(file.path(paths$clean, "polls_clean.csv"), show_col_types = FALSE) |>
+  group_by(year, state) |>
+  filter(n() >= min_polls_figure1) |>
+  summarise(m = mean(error_2p), n = n(), .groups = "drop")
+neg12  <- sum(fig1_states$m[fig1_states$year == 2012] < 0)
+pos16  <- sum(fig1_states$m[fig1_states$year == 2016] > 0)  # states whose polls leaned Democratic in 2016
+nfig12 <- sum(fig1_states$year == 2012)
+top16  <- fig1_states |> filter(year == 2016) |> slice_max(m, n = 4)
+conv_last16 <- filter(conv, year == 2016, bin == "0-7")$mean_error
+# ---- values added after the team review --------------------------------------
+num_word <- function(n) c("none", "one", "two", "three", "four", "five", "six", "seven",
+                          "eight", "nine", "ten")[n + 1]
+n_avgw16 <- sum(desc$avg_wrong$year == 2016)
+n_avgw12 <- sum(desc$avg_wrong$year == 2012)
+excess16 <- by16$resid_sd / by16$expected_sd - 1
+mod_lean <- filter(rb$robust_b, se_type == "model", term == "lean10")
+hc3_lean <- filter(rb$robust_b, se_type == "HC3", term == "lean10")
+cl_lean  <- filter(rb$robust_b, se_type == "state-clustered", term == "lean10")
+cl_int   <- filter(rb$robust_b, se_type == "state-clustered (interaction)", term == "lean10:year2016")
+or16_cl  <- filter(rc$or_state_cl, term == "year2016")
+or16_2w  <- filter(rc$or_twoway, term == "year2016")
+fcy      <- rc$f_close_year
+ormarg   <- rc$year_or_by_margin
+nfig16   <- sum(fig1_states$year == 2016)
+nfig_p12 <- sum(fig1_states$n[fig1_states$year == 2012])
+nfig_p16 <- sum(fig1_states$n[fig1_states$year == 2016])
+# ---- values added during language editing (read from the same saved results) --
+sens21   <- filter(sens, str_detect(variant, "21 days"))      # last 21 days only
+sens_g20 <- filter(sens, str_detect(variant, "below 20"))     # organisations grouped below 20 polls
+sens_ng  <- filter(sens, str_detect(variant, "No grouping"))  # no grouping of organisations
+```
+
+\newpage
+
+**Code and data:** the full reproducible project (raw data, cleaning and analysis scripts, figures and commit history) is on GitHub at <https://github.com/SSJ-STATX290-2026/Final-Report>. Running `R/Combination.qmd` and then rendering this file reproduces every number, table and figure (@sec-app-repro).
+
+# Executive summary {.unnumbered}
+
+Most of the error beyond chance in the 2012 and 2016 U.S. state presidential polls was systematic: it was shared by all polls of a state. Poll averages therefore need wider uncertainty intervals than published margins of error imply. We matched `r f0(n_polls)` polls from the `r settings$window_days` days before each election to certified state results and split each poll's error into a state-election component, an organisation component and residual noise. Within an election, the state alone explained `r pct(by12$r2_state_year)` of the variation in poll error in 2012 and `r pct(by16$r2_state_year)` in 2016; the polling organisation added `r pct(ra$shares$share[2], 1)`. The remaining scatter matched sampling error in 2012 and exceeded it by `r pct(excess16)` in 2016. In both elections, polls overstated Democratic support more in Republican-leaning states (about `r f1(lean$estimate)` points per 10 points of lean), and at any given lean, 2016 polls were a further `r f1(shift$estimate)` points more pro-Democratic. Averaging a state's polls removed `r pct(red12)` of single-poll error in 2012 but only `r pct(red16)` in 2016, although this gap largely closed in the final 21 days. Adding more polls cannot remove error that all of them share.
+
+# Introduction {#sec-intro}
+
+State polls shape campaign spending, media coverage and public expectations. In 2016 they underpinned forecasts that commonly gave Hillary Clinton about a 90% chance of winning [@kennedy2018]. Yet the 180-day average of each state's polls named the wrong winner in `r num_word(n_avgw16)` states, including Michigan, Pennsylvania and Wisconsin (`r num_word(n_avgw12)` in 2012). Published margins of error reflect only sampling error and treat each poll's error as independent.
+
+This independence assumption does not hold. In U.S. state-level elections from 1998 to 2014, polls of the same contest shared a common bias, so their total error was about twice the reported margin [@shirani2018]. Polls also vary more than sampling theory predicts [@walsh2009]. Suggested causes include partisan differences in who agrees to be polled [@gelman2016] and, in 2016, a failure to weight samples by education [@kennedy2018]. These studies either predate 2016 or examine one election, so it remains unclear how large the 2016 shared error was relative to 2012 and whether it was predictable.
+
+Our exploratory analysis found that errors in 2016 were larger and favoured the Democrat, and that timing, pollster and swing-state status did not account for the difference. We therefore ask: **how much of the state-level polling error in the 2012 and 2016 U.S. presidential elections was systematic rather than random?** (a) We decompose poll error into a component shared by all polls of a state-election, an organisation component and poll-to-poll noise. (b) We test whether the shared component is related to a state's previous-election partisan lean, and whether this relationship differs between elections. (c) We assess its consequences for poll averages and for calling the winner.
+
+# Method {#sec-method}
+
+## Data
+We used state presidential polls from HuffPost Pollster [-@pollster2017] and certified results from the MIT Election Data and Science Lab [MEDSL, -@medsl2017]. HuffPost Pollster is archived, so the data cannot be re-collected; each record is a published topline for one state (our unit of observation), not respondent-level data. We kept the `r f0(n_polls)` polls (`r f0(n12)` in 2012, `r f0(n16)` in 2016) that ended in the `r settings$window_days` days before Election Day, covering `r desc$n_state_years` state-elections and `r desc$n_firms` organisations (@tbl-variables, @tbl-descriptives).
+
+The outcome is each poll's two-party error,
+$$
+e_i = 100\,\frac{D_i - R_i}{D_i + R_i} \;-\; 100\,\frac{V^D_s - V^R_s}{V^D_s + V^R_s},
+$$ {#eq-error}
+where $D_i$ and $R_i$ are poll $i$'s Democratic and Republican shares and $V^D_s$ and $V^R_s$ are the certified votes in state $s$; positive values mean the poll was too favourable to the Democrat. Undecided respondents pull the raw poll margin used in our exploratory report towards zero. In a lopsided state, this looks like error favouring the trailing party and creates a spurious link with partisan lean. The two-party error avoids this; raw error is kept as a sensitivity check (@sec-app-sensitivity). Partisan lean is a state's Republican two-party margin at the previous election, not the current one, which also enters the error.
+
+Three cleaning decisions matter (full log in @sec-app-data). Votes for each nominee were summed across ballot lines, because New York lists candidates under several parties. Organisations with fewer than `r min_polls_pollster` polls were grouped as "Other" (`r pct(desc$share_other)` of polls), because house effects cannot be estimated reliably from so few polls. The `r desc$n_multi` rows from multi-state surveys are not independent and were dropped only in a sensitivity analysis.
+
+```{r}
+#| label: tbl-variables
+#| tbl-cap: "Variables used in the analysis. Source 'Poll files' = HuffPost Pollster 2012 and 2016 state polls; 'MEDSL' = certified results; 'Derived' = computed during cleaning."
+read_csv(file.path(paths$tables, "table1_variables.csv"), show_col_types = FALSE) |>
+  kbl(booktabs = TRUE, linesep = "") |>
+  kable_styling(font_size = 8) |>
+  column_spec(1, width = "2.7cm") |> column_spec(2, width = "1.6cm") |>
+  column_spec(3, width = "5.4cm") |> column_spec(4, width = "3.1cm") |>
+  column_spec(5, width = "2.0cm")
+```
+
+```{r}
+#| label: tbl-descriptives
+#| tbl-cap: "Analysis sample by election. Errors are two-party errors (@eq-error) in percentage points; expected sampling SD is the root-mean-square of $100/\\sqrt{n_i(D_i+R_i)/100}$ over polls, where $n_i(D_i+R_i)/100$ is the number of respondents choosing either major candidate."
+desc$table2 |>
+  mutate(across(where(is.numeric), \(x) if_else(abs(x - round(x)) < 1e-9, f0(x), f1(x)))) |>
+  pivot_longer(-Year, names_to = "Measure") |>
+  pivot_wider(names_from = Year, values_from = value) |>
+  kbl(booktabs = TRUE, linesep = "", align = "lrr") |>
+  kable_styling(font_size = 8.5)
+```
+
+## Statistical methods
+
+All analyses used R [@rcore2024] with a 5% significance level (packages in @sec-app-repro). @tbl-tests lists each test's hypotheses and assumptions, and @sec-app-models gives the model formulas.
+
+(a) *Splitting the error.* We estimated four nested linear models for poll-level error. M0 contains election year alone. M1 substitutes year with a state-by-year term, imposing a common error component for each state-election. M2 incorporates the polling organisation, while M3 additionally includes days prior to the election and surveyed population. Blocks were compared with F-tests, Type II ANOVA, AIC [@akaike1974] and BIC [@schwarz1978]. The contribution of a block is simply the reduction in remaining variation relative to M0. It is a measure of fit, not a causal decomposition. That is because it relies on the order of entry. The polling organisation terms employ sum-to-zero coding, allowing each entity to be evaluated relative to the average polling organisation instead of an arbitrarily chosen reference category. P-values are adjusted using the Holm method [@holm1979]. If polls differed only through sampling, M2's residual standard deviation (SD) would equal the expected sampling SD, $100/\sqrt{n_i(D_i+R_i)/100}$ for $n_i$ respondents.
+
+(b) *Partisan lean.* With one row per state-election, mean poll error was regressed on partisan lean (per 10 points), year (reference 2012) and their interaction. The fit was weighted by the number of polls, because averages of more polls are more precise. Shared error does not shrink as polls are added, so an unweighted fit is also reported (@tbl-robust). An F-test compared the lean slope between elections; because most states appear in both elections, state-clustered standard errors were a check. Persistence was tested by correlating states' 2012 and 2016 errors and by regressing 2016 error on 2012 error and lean.
+
+(c) *Consequences.* For state-elections with at least `r num_word(min_polls_average)` polls, we compared the mean absolute error of individual polls with the absolute error of their average; Welch's t-test [@welch1947] compared this reduction between elections. A logistic regression modelled whether a poll named the wrong winner, using previous-election closeness and year. Because polls of a state-election are correlated, it was fitted to state-election counts as a quasi-binomial model [@wedderburn1974], which estimates the overdispersion. As checks, standard errors were clustered by state and, at poll level, by state and organisation [@zeileis2020], and a closeness × year interaction was tested. Discrimination was summarised by the area under the receiver operating characteristic (ROC) curve (AUC).
+
+Diagnostics covered linearity, homoscedasticity, normality and influential observations (@sec-app-checks), using residual plots, Levene's test [@levene1960] and Cook's distance [@cook1977].
+
+```{r}
+#| label: tbl-tests
+#| tbl-cap: "Hypothesis tests. Each alternative hypothesis (H1) is that H0 is false (two-sided). df = degrees of freedom; WLS = weighted least squares."
+tests <- tribble(
+  ~`Sub-question`, ~Test, ~`Null hypothesis (H0)`, ~df, ~`Main assumptions`,
+  "(a)", "F-test, M1 vs M0", "All state means within an election are equal (no shared error)", t3$`df (num, den)`[2], "Independent errors, constant variance, roughly normal residuals",
+  "(a)", "F-test, M2 vs M1", "All organisation (house) effects are zero", t3$`df (num, den)`[3], "As above",
+  "(a)", "F-test, M3 vs M2", "Days and population have no effect", t3$`df (num, den)`[4], "As above; linear effect of days",
+  "(a)", "Levene's test", "Residual variance is equal in 2012 and 2016", paste0(ra$levene$df, ", ", ra$levene$df.residual), "Independent observations",
+  "(b)", "t-test (WLS)", "Lean slope = 0", as.character(rb$glance_add$df.residual), "Linear in lean, constant variance after weighting, independent states (state-clustered SEs as check)",
+  "(b)", "F-test, interaction", "Lean slope is equal in 2012 and 2016", paste0(fint$Df[2], ", ", fint$Res.Df[2]), "As above",
+  "(b)", "Pearson correlation t-test", "Correlation of 2012 and 2016 state errors = 0", as.character(cp$parameter), "Linear relationship, roughly bivariate normal",
+  "(c)", "Welch t-test", "Mean reduction from averaging is equal in both years", f1(tred$parameter), "Independent state-elections; means roughly normal",
+  "(c)", "F-test, quasi-binomial", "Odds of a wrong call are equal in 2012 and 2016 (OR = 1)", paste0("1, ", or16$df_resid), "Log-odds linear in closeness; variance = dispersion x binomial",
+  "(c)", "F-test, closeness x year", "Effect of closeness is equal in 2012 and 2016", paste0(fcy$Df[2], ", ", fcy$"Resid. Df"[2]), "As above"
+)
+kbl(tests, booktabs = TRUE, linesep = "") |>
+  kable_styling(font_size = 7.5) |>
+  column_spec(1, width = "1.3cm") |> column_spec(2, width = "2.6cm") |>
+  column_spec(3, width = "5.0cm") |> column_spec(4, width = "1.3cm") |>
+  column_spec(5, width = "4.6cm")
+```
+
+# Results {#sec-results}
+
+## (a) Where the error sits
+
+Poll errors clustered by state (@fig-clusters). In 2012, the polls of `r neg12` of the `r nfig12` most-polled states centred slightly on the Republican side of zero. In 2016, the polls of `r pos16` of the `r nfig16` centred on the Democratic side, most strongly in `r knitr::combine_words(nice_state(top16$state), oxford_comma = FALSE)` (mean errors of `r f0(min(top16$m))` to `r f0(max(top16$m))` points).
+
+![Poll errors cluster by state. These box plots show each poll’s two-party error (defined in @eq-error). We only include states with at least `r min_polls_figure1` polls in a given election: panel a covers 2012 (`r nfig12` states, `r f0(nfig_p12)` polls), and panel b covers 2016 (`r nfig16` states, `r f0(nfig_p16)` polls). States are sorted by their median poll error. The colour fill of each box shows the average poll error for that state on a diverging colour scale: red means polls overestimate Republican support, and blue means they overestimate Democratic support. The plus sign marks the state’s mean error, individual dots are outlier polls, and the dashed line is the zero-error benchmark. Broadly, polls from the same state tend to lean the same way in their errors, instead of spreading randomly on either side of zero.](../figures/fig1_state_errors.pdf){#fig-clusters width=100%}
+
+Adding the state-by-year term reduced the residual SD from `r f2(t3$"Residual SD"[1])` to `r f2(t3$"Residual SD"[2])` points (F(`r t3$"df (num, den)"[2]`) = `r f1(t3$F[2])`, `r pv(t3$p[2])`; @tbl-models). It explained `r pct(by12$r2_state_year)` of within-election variation in 2012 and `r pct(by16$r2_state_year)` in 2016. The polling organisation explained a further `r pct(ra$shares$share[2], 1)` (F(`r t3$"df (num, den)"[3]`) = `r f1(t3$F[3])`, `r pv(t3$p[3])`). This contribution was detectable (`r num_word(n_house_sig)` organisations differed from the average after Holm correction; @sec-app-results) but small, and BIC preferred the model without it. Days before the election and the population surveyed added `r pct(ra$shares$share[3], 1)`.
+
+Once state-election and organisation effects were removed, the residual SD matched sampling error in 2012 (`r f1(by12$resid_sd)` against an expected `r f1(by12$expected_sd)` points) and exceeded it by `r pct(excess16)` in 2016 (`r f1(by16$resid_sd)` against `r f1(by16$expected_sd)`). Most error beyond sampling error was therefore shared within state-elections. Residuals were heavy-tailed and more variable in 2016 (Levene's test, `r pv(ra$levene$p.value)`), but fitting each election separately gave the same conclusions (@sec-app-checks).
+
+```{r}
+#| label: tbl-models
+#| tbl-cap: !expr paste0("Nested linear models of poll-level error (n = ", f0(n_polls), " polls). Each F-test compares a model with the one above it. Lower AIC/BIC indicates a better balance of fit and complexity.")
+t3 |>
+  transmute(Model, Terms, Parameters, R2 = f2(R2), `Adj. R2` = f2(`Adj. R2`),
+            `Resid. SD` = f2(`Residual SD`), AIC = f0(AIC), BIC = f0(BIC),
+            F = if_else(is.na(F), "", f1(F)), df = replace_na(`df (num, den)`, ""),
+            p = pv(p)) |>
+  kbl(booktabs = TRUE, linesep = "", align = "llrrrrrrrll") |>
+  kable_styling(font_size = 7.5)
+```
+
+## (b) Shared error and partisan lean
+
+In both elections, the more Republican a state had voted previously, the more its polls favoured the Democrat (@fig-lean). Each 10 points of Republican lean was associated with a further `r f2(lean$estimate)` points of pro-Democratic error (`r ci(lean$conf.low, lean$conf.high)`; @tbl-state). At the same lean, 2016 polls were `r f2(shift$estimate)` points (`r ci(shift$conf.low, shift$conf.high)`) more pro-Democratic than 2012 polls. There was no evidence that the slope differed between elections (F(`r fint$Df[2]`, `r fint$Res.Df[2]`) = `r f2(fint$F[2])`, `r pv(fint$"Pr(>F)"[2])`). An unweighted fit suggested a steeper 2016 slope (`r pv(p_int_unw)`; @tbl-robust), probably because it gives thinly polled states equal weight. The error also persisted: states whose polls erred in one direction in 2012 tended to do so again in 2016 (r = `r f2(cp$estimate)`, `r ci(cp$conf.int[1], cp$conf.int[2])`, `r pv(cp$p.value)`). After adjusting for lean, 2012 error still predicted 2016 error (`r f2(pers$estimate)` points per point; @tbl-state). The lean slope was similar without the District of Columbia (`r f2(filter(rb$add_nodc, term == "lean10")$estimate)`) and remained positive with state-clustered standard errors (`r ci(cl_lean$conf.low, cl_lean$conf.high)`; @sec-app-checks).
+
+![Shared error rises with partisan lean. Each point is one of `r nrow(rb$states)` state-elections (`r f0(n_polls)` polls): mean two-party error of its polls against the Republican two-party margin at the previous election (a, 2012; b, 2016). Point size is the number of polls; fill shows lean (red, Republican; blue, Democratic). Lines and grey bands are the weighted interaction model and its 95% confidence band; the dashed line marks zero error. The District of Columbia (lean about `r f0(mean(rb$states$rep_lean_prev[rb$states$state == "DISTRICT OF COLUMBIA"]))` points) lies outside the plotted range but is included in the model.](../figures/fig2_lean.pdf){#fig-lean width=100%}
+
+```{r}
+#| label: tbl-state
+#| tbl-cap: "State-level weighted regressions of mean polling error (estimate and 95% CI). Additive and interaction models use all state-elections, weighted by number of polls; the persistence model uses states polled in both elections. Reference year = 2012."
+rb$table4 |>
+  rename(Term = term) |>
+  mutate(across(everything(), \(x) replace_na(x, ""))) |>
+  kbl(booktabs = TRUE, linesep = "", align = "lccc") |>
+  kable_styling(font_size = 8) |>
+  row_spec(6, hline_after = TRUE)
+```
+
+## (c) Consequences of shared error
+
+Averaging cancels only errors that point in different directions. A state's poll average removed `r pct(red12)` of single-poll error in 2012 but only `r pct(red16)` in 2016 (@fig-averaging; Welch t(`r f1(tred$parameter)`) = `r f2(tred$statistic)`, `r pv(tred$p.value)`).
+
+![Averaging removes random error but not shared error. Each point is one state-election with at least `r min_polls_average` polls (`r rc$avg_by_year$states[1]` in 2012, `r rc$avg_by_year$states[2]` in 2016): mean absolute error of a single poll (x) against the absolute error of the state's poll average (y), for 2012 (a) and 2016 (b). Points on the dashed line gained nothing from averaging. Fill shows the direction of the average's error; size is the number of polls; the percentage in each panel is the share of single-poll error removed by averaging, across all state-elections in that year.](../figures/fig3_averaging.pdf){#fig-averaging width=100%}
+
+Wrong calls were more common in close states and in 2016 (@fig-wrong). Each additional 5 points of previous-election margin multiplied the odds of a wrong call by `r f2(orcl$or)` (`r ci(orcl$or_low, orcl$or_high)`). At the same margin, the odds of a wrong call in 2016 were `r f2(or16$or)` times those in 2012 (`r ci(or16$or_low, or16$or_high)`; F(1, `r or16$df_resid`) = `r f1(f_year$statistic)`, `r pv(f_year$p.value)`). The binomial model was overdispersed (dispersion `r f1(rc$dispersion)`), as expected for correlated polls, so quasi-binomial standard errors were used. Clustering by state, which also allows correlation across elections, widened the 2016 interval to `r ci(or16_cl$or_low, or16_cl$or_high)` (@tbl-robust).
+
+The evidence that the 2016 increase was larger in close states was borderline (closeness × year interaction F(`r fcy$Df[2]`, `r fcy$"Resid. Df"[2]`) = `r f2(fcy$F[2])`, `r pv(fcy$"Pr(>F)"[2])`). The 2016 odds ratio was `r f1(ormarg$or[1])` at a previous margin of zero and `r f1(ormarg$or[3])` at 10 points (@tbl-ormargin), so the single estimate of `r f2(or16$or)` averages across margins. In-sample discrimination was good (AUC `r f2(rc$auc_ci[2])`) but optimistic, because it was computed on the fitting data. Under `r num_word(nrow(sens) - 1)` alternative analysis choices, including raw error, excluding multi-state surveys and using only the final 21 days, the key results kept their direction (@sec-app-sensitivity). In the final 21 days, however, averaging removed `r pct(sens21$reduction_2012)` of single-poll error in 2012 and `r pct(sens21$reduction_2016)` in 2016, so the gap between elections largely disappeared.
+
+![Polls in close states named the wrong winner more often, especially in 2016. Probability that a single poll named the wrong winner, by closeness of the state at the previous election. Lines and bands are quasi-binomial logistic predictions with 95% confidence intervals (grey solid, 2012; orange dashed, 2016); points are observed proportions per state-election, sized by number of polls. Sample: `r f0(rc$n_called)` polls that named a leader, in `r nrow(rc$logit_data)` state-elections. Curves are from the additive model; @tbl-ormargin gives the interaction model.](../figures/fig4_wrong_winner.pdf){#fig-wrong width=70%}
+
+# Discussion {#sec-discussion}
+
+Most of the error in the 2012 and 2016 state polls that sampling cannot explain was systematic. A shift shared by every poll of a state accounted for `r pct(by12$r2_state_year)` to `r pct(by16$r2_state_year)` of within-election variation, against `r pct(ra$shares$share[2], 1)` for polling organisations. This shared error grew with Republican lean, persisted across elections and, in 2016, included a further shift of about `r f1(shift$estimate)` points toward the Democrat. Averaging cannot remove it, so the 2016 poll averages inherited it. Models that combine polls should therefore allow errors to be correlated across polls and states.
+
+This agrees with @shirani2018, who found that excess error is mainly shared by polls of the same election (on a vote-share scale, half our margin scale). The lean pattern is consistent with two explanations from earlier work: samples that over-represent college graduates [@kennedy2018], who are less common in Republican-leaning states, and party differences in willingness to respond [@gelman2016]. Our data cannot test either. Polls of a state converged as Election Day approached, yet the mean 2016 error was still `r f1(conv_last16)` points in the final week (@sec-app-sensitivity); agreement among polls does not imply accuracy. Polls in 2020 also overstated Democratic support [@aapor2021], so bias in this direction can recur.
+
+This study has several limitations. With two elections, the year difference rests on two observations. The data are observational, and partisan lean is a crude proxy for traits such as education and urbanisation; accordingly, the estimated associations do not support causal claims. Pollsters tend to focus their work on competitive states: the number of polls grows roughly `r f1(1 / rr_close$rr)`-fold per 10-point drop in the previous margin (@sec-app-results), so poll-level results over-represent them, and `r num_word(nrow(desc$unpolled))` states had no polls in the 2012 window. Shared error components may conflate late-campaign opinion shifts and methodological bias, a distinction our data cannot disentangle. Even so, the state-by-year error share remained substantial over the final three weeks: `r pct(sens21$share_state_2012)` in 2012, `r pct(sens21$share_state_2016)` in 2016. Our sampling benchmark assumes simple random sampling. Weighting procedures tend to amplify sampling error, so the true magnitude of excess error is probably smaller than our estimates. Furthermore, published topline results do not disclose weighting schemes or likely-voter screening criteria. The pollster share ranged from `r pct(sens_g20$pollster_added, 1)` to `r pct(sens_ng$pollster_added, 1)` depending on the grouping strategy applied to small pollsters (@tbl-sensitivity). For this reason, we refrain from ranking pollsters. Lastly, we take official certified election returns as ground truth: the errors we report concern the polls, not the legitimacy of the results.
+
+Following the constraints-on-generality (COG) framework [@simons2017], we limit our conclusions to published state-level presidential polls from 2012 and 2016: winner-take-all contests dominated by two candidates, with voluntary voting. These findings should not be transferred directly to Australia, where compulsory voting largely removes the need to predict turnout, preferential voting requires polls to capture preference flows, and national two-party-preferred polls are common. The core mechanism can still apply. In 2019, every major national Australian poll overestimated Labor's support; the industry inquiry pointed to unrepresentative, inadequately adjusted samples and could not rule out herding among pollsters [@amsro2020]. Practitioners and political actors should therefore assume that a poll average can carry shared error of several points beyond its margin of error (`r f0(min(top16$m))` to `r f0(max(top16$m))` points in the four worst-affected states in 2016; @fig-clusters). They should treat close races as uncertain and ask pollsters how they weight their samples.
+
+Future work could match 2020 and 2024 state polls to MEDSL results to test whether the shared error persists, and could add state-level education data to test the education explanation.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+
+\newpage
+
+```{=latex}
+\appendix
+```
+
+# Statistical appendix {#sec-appendix}
+
+This appendix documents the data preparation, models and checks behind the main text. The analysis notebook in the repository (`R/Combination.qmd`, Parts 1 to 7) explains every step in full; the code below shows only the core models.
+
+## Data preparation {#sec-app-data}
+
+```{r}
+#| label: tbl-cleaning
+#| tbl-cap: "Cleaning log: polls remaining after each step, and the reason for each decision."
+log <- read_csv(file.path(paths$clean, "cleaning_log.csv"), show_col_types = FALSE)
+lookup <- read_csv(file.path(paths$clean, "pollster_lookup.csv"), show_col_types = FALSE)
+extra <- tibble(
+  step = c("5. Pollster names", "6. Multi-state surveys", "7. Ties"),
+  polls_2012 = NA, polls_2016 = NA,
+  note = c(paste0(n_distinct(lookup$pollster_raw), " raw pollster strings mapped to ",
+                  desc$n_firms, " organisations; organisations with < ", min_polls_pollster,
+                  " polls grouped as 'Other', giving ", desc$n_groups, " groups"),
+           paste0(desc$n_multi, " rows share a survey ID across states; flagged, kept, dropped in sensitivity analysis"),
+           paste0(desc$n_ties, " polls with a tied Democratic and Republican share excluded from the wrong-winner analysis only"))
+)
+bind_rows(log, extra) |>
+  mutate(across(c(polls_2012, polls_2016), \(x) if_else(is.na(x), "", f0(x)))) |>
+  rename(Step = step, `2012` = polls_2012, `2016` = polls_2016, `Decision and reason` = note) |>
+  kbl(booktabs = TRUE, linesep = "") |>
+  kable_styling(font_size = 8) |>
+  column_spec(1, width = "3.3cm") |> column_spec(4, width = "9.2cm")
+```
+
+@fig-coverage shows how many polls each state received. States decided by fewer than 10 points at the previous election made up `r pct(desc$share_close_states)` of state-elections but supplied `r pct(desc$share_close)` of polls. In the 2012 window, `r num_word(nrow(desc$unpolled))` states had no polls (`r paste(desc$unpolled$state, collapse = ", ")`).
+
+![Number of polls per state and election within the 180-day window (50 states and the District of Columbia in each election; `r f0(n_polls)` polls). States are ordered from closest (top) to least close at the previous election; darker blue means more polls, white means none.](../figures/figA1_coverage.pdf){#fig-coverage width=55%}
+
+## Model specification {#sec-app-models}
+
+For poll $i$ in state-election $j$ by organisation $k$, the nested models are
+$$
+\begin{aligned}
+\text{M0: } e_i &= \beta_0 + \beta_1\,\mathbb{1}[\text{2016}] + \varepsilon_i, \qquad
+\text{M1: } e_i = \mu_j + \varepsilon_i, \\
+\text{M2: } e_i &= \mu_j + h_k + \varepsilon_i, \quad \textstyle\sum_k h_k = 0, \qquad
+\text{M3: } e_i = \mu_j + h_k + \gamma\,\text{days}_i + \boldsymbol\delta^\top \text{pop}_i + \varepsilon_i,
+\end{aligned}
+$$
+with $\varepsilon_i \sim N(0, \sigma^2)$. The state-level model for state-election $j$ is $\bar e_j = \alpha + \beta\,\text{lean}_j + \tau\,\mathbb{1}[\text{2016}] + \lambda\,\text{lean}_j \mathbb{1}[\text{2016}] + u_j$ with weights $n_j$, and the wrong-winner model is $\text{logit}\,\pi_j = \theta_0 + \theta_1\,\text{closeness}_j/5 + \theta_2\,\mathbb{1}[\text{2016}]$ with $\text{Var}(y_j) = \phi\, n_j \pi_j (1 - \pi_j)$. The core code (from `R/Combination.qmd`, Parts 3 to 5) is:
+
+```{r}
+#| label: core-code
+#| echo: true
+#| results: hide
+polls <- read_csv(file.path(paths$clean, "polls_clean.csv"), show_col_types = FALSE) |>
+  mutate(year = factor(year), state_year = factor(state_year),
+         pollster_group = fct_relevel(factor(pollster_group), "Other", after = Inf))
+# deviation coding: house effects relative to the average organisation
+contrasts(polls$pollster_group) <- contr.sum(nlevels(polls$pollster_group))
+m0 <- lm(error_2p ~ year, data = polls)                    # election means
+m1 <- lm(error_2p ~ state_year, data = polls)              # + shared state error
+m2 <- update(m1, . ~ . + pollster_group)                   # + house effects
+anova(m0, m1, m2)                                          # sequential F-tests
+
+states <- read_csv("data/clean/state_year_summary.csv", show_col_types = FALSE) |>
+  mutate(lean10 = rep_lean_prev / 10, year = factor(year))
+mb <- lm(mean_error_2p ~ lean10 * year, data = states, weights = n_polls)
+sqrt(diag(vcovCL(mb, cluster = ~state, type = "HC1")))     # SEs clustered by state
+
+wrong <- states |>
+  mutate(n_right = n_called - n_wrong, closeness5 = closeness_prev / 5)
+mc <- glm(cbind(n_wrong, n_right) ~ closeness5 + year,
+          family = quasibinomial, data = filter(wrong, n_called > 0))
+exp(coef(mc))                                              # odds ratios
+```
+
+## Further results {#sec-app-results}
+
+```{r}
+#| label: tbl-type2
+#| tbl-cap: "Type II ANOVA for model M3: each block is tested after all other blocks."
+ra$type2 |>
+  mutate(Term = dplyr::recode(Term, state_year = "State x year", pollster_group = "Polling organisation",
+                       days_before = "Days before election", population = "Population surveyed"),
+         `Sum of squares` = f0(`Sum of squares`), F = if_else(is.na(F), "", f2(F)),
+         p = pv(p)) |>
+  kbl(booktabs = TRUE, linesep = "", align = "lrrrr") |>
+  kable_styling(font_size = 8.5)
+```
+
+![House effects of the `r ra$k_pollster` organisation groups from model M2 with deviation coding (`r f0(n_polls)` polls): estimate and simultaneous 95% interval (Bonferroni width); number of polls in brackets. Organisations are listed alphabetically with "Other" last, so the figure is not a ranking; an estimate also reflects which states and weeks an organisation chose to poll. Filled points differ from the average organisation after Holm correction (blue, Democrat overstated; red, Republican overstated).](../figures/figA2_house_effects.pdf){#fig-house width=72%}
+
+```{r}
+#| label: tbl-glm
+#| tbl-cap: "Generalised linear models. Top: quasi-binomial model of wrong-winner polls (odds ratios). Bottom: quasi-Poisson model of the number of polls per state-election (rate ratios; closeness per 10 points). 95% CIs use the t distribution."
+bind_rows(
+  rc$or_table |> transmute(Model = "Wrong winner (OR)", Term = term, Ratio = or, Low = or_low, High = or_high, p = p.value),
+  rs$coverage_rr |> transmute(Model = "Number of polls (RR)", Term = term, Ratio = rr, Low = rr_low, High = rr_high, p = p.value)
+) |>
+  mutate(Term = dplyr::recode(Term, `(Intercept)` = "Intercept", closeness5 = "Closeness (per 5 pts)",
+                       closeness10 = "Closeness (per 10 pts)", year2016 = "2016 (vs 2012)"),
+         across(c(Ratio, Low, High), f2), p = pv(p)) |>
+  kbl(booktabs = TRUE, linesep = "", align = "llrrrl") |>
+  kable_styling(font_size = 8.5)
+```
+
+The Poisson model of poll counts was strongly overdispersed (Pearson dispersion `r f1(rs$pois_dispersion)`), so the quasi-Poisson fit is reported.
+
+Clustering increased the intervals but did not change any conclusions (@tbl-robust). The gap between 2016 and 2012 was largest in states that had been close last time, and it shrank as the previous margin grew (@tbl-ormargin; interaction `r pv(rc$p_int_twoway)` in the poll-level model, with standard errors clustered by state and organisation). In states decided by more than about 10 points last time, very few polls picked the wrong winner in either election, so the odds ratios for those states are rough estimates.
+
+```{r}
+#| label: tbl-robust
+#| tbl-cap: !expr paste0("Inference under alternative standard errors (SEs). Lean slope per 10 points from the weighted additive state-level model; odds ratio for a wrong call in 2016 vs 2012. Clustering by state allows a state's two elections to be correlated; two-way clustering also allows correlation within an organisation. Robust (HC3 and clustered) intervals for the lean slope use t with ", rb$n_clusters - 1, " df; the unweighted row refits the interaction model without weights.")
+p_z <- function(est, se) 2 * pnorm(-abs(est / se))
+unw_int <- filter(rb$int_unw, term == "lean10:year2016")
+tibble(
+  Quantity = c(rep("Lean slope (pts per 10 pts)", 3), "Lean x 2016", "Lean x 2016", rep("2016 odds ratio", 3)),
+  `Standard errors` = c("Model (WLS)", "HC3 (unequal variance)", "Clustered by state", "Clustered by state",
+                        "Unweighted fit (OLS)",
+                        "Quasi-binomial (state-elections)", "Clustered by state",
+                        "Poll level, clustered by state and organisation"),
+  Estimate = c(f2(lean$estimate), f2(hc3_lean$estimate), f2(cl_lean$estimate), f2(cl_int$estimate),
+               f2(unw_int$estimate), f2(or16$or), f2(or16_cl$or), f2(or16_2w$or)),
+  `95% CI` = c(sprintf("%.2f to %.2f", lean$conf.low, lean$conf.high),
+               sprintf("%.2f to %.2f", hc3_lean$conf.low, hc3_lean$conf.high),
+               sprintf("%.2f to %.2f", cl_lean$conf.low, cl_lean$conf.high),
+               sprintf("%.2f to %.2f", cl_int$conf.low, cl_int$conf.high),
+               sprintf("%.2f to %.2f", unw_int$conf.low, unw_int$conf.high),
+               sprintf("%.2f to %.2f", or16$or_low, or16$or_high),
+               sprintf("%.2f to %.2f", or16_cl$or_low, or16_cl$or_high),
+               sprintf("%.2f to %.2f", or16_2w$or_low, or16_2w$or_high)),
+  p = c(pv(lean$p.value), pv(hc3_lean$p.value), pv(cl_lean$p.value), pv(cl_int$p.value),
+        pv(unw_int$p.value), pv(or16$p.value), pv(p_z(or16_cl$estimate, or16_cl$se)), pv(p_z(or16_2w$estimate, or16_2w$se)))
+) |>
+  kbl(booktabs = TRUE, linesep = "", align = "llrrl") |>
+  kable_styling(font_size = 8) |>
+  row_spec(5, hline_after = TRUE)
+```
+
+```{r}
+#| label: tbl-ormargin
+#| tbl-cap: "Odds ratio for a wrong call in 2016 versus 2012 at selected previous-election margins, from the quasi-binomial model with a closeness x year interaction (95% CIs use the t distribution)."
+ormarg |>
+  transmute(`Previous margin (pts)` = margin, `Odds ratio` = f2(or),
+            `95% CI` = sprintf("%.2f to %.2f", or_low, or_high)) |>
+  kbl(booktabs = TRUE, linesep = "", align = "rrr") |>
+  kable_styling(font_size = 8.5)
+```
+
+## Assumption checks {#sec-app-checks}
+
+For model M2 (@fig-diag-m2), residuals show no trend against fitted values, but the QQ plot shows heavier-than-normal tails, and residual variance is larger in 2016. With about a thousand polls per election, the F-tests rely on the central limit theorem rather than on exact normality. Fitting each election separately, which allows their variances to differ, gave state-by-year shares of `r pct(by12$r2_state_year)` (2012) and `r pct(by16$r2_state_year)` (2016), and organisation F-tests with `r pv(by12$p_pollster)` (2012) and `r pv(by16$p_pollster)` (2016). For the state-level model (@fig-diag-state), residuals are roughly normal and the largest Cook's distance of any state-election is `r f2(max(rb$cooks$cooks_d))`; without the District of Columbia, the lean slope is `r f2(filter(rb$add_nodc, term == "lean10")$estimate)`. For the lean slope, standard errors allowing unequal variance (HC3) or clustering by state were `r f2(hc3_lean$se)` and `r f2(cl_lean$se)`, respectively, compared with `r f2(mod_lean$se)` from the model (@tbl-robust). For the logistic model (@fig-diag-logit), most binned residuals lie within two standard errors. The AUC of `r f2(rc$auc_ci[2])` (`r ci(rc$auc_ci[1], rc$auc_ci[3])`) is in-sample and treats polls as independent, so it is optimistic.
+
+![Residual checks for model M2 (`r f0(n_polls)` polls): (a) residuals against fitted values with a loess smoother; (b) normal QQ plot of standardised residuals; (c) scale-location plot; (d) residuals by election. Two polls that are the only poll of their state-election have leverage 1 and are not shown.](../figures/figA3_diagnostics_m2.pdf){#fig-diag-m2 width=100%}
+
+![Residual checks for the weighted state-level interaction model (`r nrow(rb$states)` state-elections): (a) residuals against fitted values (size = number of polls); (b) normal QQ plot; (c) Cook's distance, with the three largest labelled.](../figures/figA4_diagnostics_state.pdf){#fig-diag-state width=100%}
+
+![Checks for the wrong-winner model (`r f0(rc$n_called)` polls): (a) ROC curve with AUC and its 95% CI; (b) binned residuals by decile of predicted probability (about `r round(rc$n_called / 10)` polls each) with approximate ±2 standard-error bands.](../figures/figA5_logistic_checks.pdf){#fig-diag-logit width=100%}
+
+## Sensitivity analyses {#sec-app-sensitivity}
+
+@tbl-sensitivity repeats the headline analyses under alternative choices. Every key result keeps its direction; the only notable change is that, in the final 21 days, averaging removed a similar share of error in both elections (`r pct(sens21$reduction_2012)` and `r pct(sens21$reduction_2016)`). @fig-convergence shows that the spread between a state's polls narrowed toward Election Day in both years (from `r f1(filter(conv, year == 2016, bin == "61-180")$sd_margin)` to `r f1(filter(conv, year == 2016, bin == "0-7")$sd_margin)` points in 2016). The mean 2016 error, however, was still `r f1(conv_last16)` points in the final week.
+
+```{r}
+#| label: tbl-sensitivity
+#| tbl-cap: "Key results under alternative choices. Share = $R^2$ of the state-by-year model within each election; Org. = extra share of within-year variation explained by organisation; Lean = lean slope per 10 points (95% CI); Avg. = error removed by averaging; OR = odds ratio for a wrong call in 2016 vs 2012."
+sens |>
+  transmute(Variant = variant, Polls = f0(polls),
+            `Share 2012` = pct(share_state_2012), `Share 2016` = pct(share_state_2016),
+            Org. = pct(pollster_added, 1),
+            Lean = sprintf("%.2f [%.2f, %.2f]", lean_slope, lean_low, lean_high),
+            `Avg. 2012` = pct(reduction_2012), `Avg. 2016` = pct(reduction_2016),
+            OR = sprintf("%.2f [%.2f, %.2f]", or_2016, or_low, or_high)) |>
+  kbl(booktabs = TRUE, linesep = "", align = "lrrrrrrrr") |>
+  kable_styling(font_size = 7, latex_options = "scale_down") |>
+  column_spec(1, width = "4.2cm")
+```
+
+![Convergence of polls. (a) Mean standard deviation of poll margins within a state; (b) mean error of the state's polls, by days before Election Day (states with at least three polls in the period).](../figures/figA6_convergence.pdf){#fig-convergence width=100%}
+
+## Reproducibility {#sec-app-repro}
+
+The repository follows an R project layout: `data/raw` (untouched source files), `R/Combination.qmd` (one notebook with all cleaning, modelling and figure code; `R/01_clean.R` and `R/02_analysis.R` hold the same code as plain scripts), `data/clean` and `output/` (generated), `figures/` (PDF, 600 dpi PNG and TIFF) and `report/` (this file). Code style is checked with a shared `.lintr` configuration (`lintr::lint_dir("R")` reports no lints). @tbl-env lists the software used; data handling and graphics used the tidyverse [@wickham2019], Type II tests and Levene's test used car [@fox2019], and the ROC analysis used pROC [@robin2011].
+
+```{r}
+#| label: tbl-env
+#| tbl-cap: "Software versions used to produce this report."
+pkgs <- c("tidyverse", "broom", "car", "sandwich", "pROC", "ggrepel", "patchwork", "kableExtra", "knitr")
+tibble(Software = c("R", pkgs),
+       Version = c(paste(R.version$major, R.version$minor, sep = "."),
+                   map_chr(pkgs, \(p) as.character(packageVersion(p))))) |>
+  kbl(booktabs = TRUE, linesep = "") |>
+  kable_styling(font_size = 8.5)
+```
