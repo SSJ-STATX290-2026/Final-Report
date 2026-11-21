@@ -23,10 +23,10 @@ and whether this differs between 2012 and 2016;
 
 | Team member | Contributions |
 |---|---|
-| Suhani Jagpal | TODO |
-| Shenyu Huang | TODO |
-| Yetong Liang | TODO |
-| Sarah Binte Rawnak | TODO |
+| Suhani Jagpal | Data cleaning (R/01_clean.R), Report: Method |
+| Shenyu Huang | Persistence and robust standard errors for (b); sub-question (c) (averaging, quasi-binomial model); sensitivity analyses; Results (c) and Discussion; Report: Result (b,c) |
+| Yetong Liang | Sub-question (a) (nested models, house effects, assumption checks) and the lean regression for (b); Figures 1 and 2; Results (a), (b) and Discussion; Report: Result (a,b) |
+| Sarah Binte Rawnak | Repository structure, README and reproducibility (R project, relative paths, linting, report reading saved results); Report: Executive summary and Introduction |
 
 ## Project structure
 
