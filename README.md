@@ -14,10 +14,10 @@ and whether this differs between 2012 and 2016;
 (c) what the shared part meant in practice (averaging polls, wrong-winner calls).
 
 ## Team Members
-- Yetong Liang
-- Sarah Binte Rawnak
-- Shenyu Huang
-- Sahani Jagpal
+- Yetong Liang (a1871938)
+- Sarah Binte Rawnak (a1963649)
+- Shenyu Huang (a1989979)
+- Sahani Jagpal (a1923326)
 
 ## Team contributions
 
