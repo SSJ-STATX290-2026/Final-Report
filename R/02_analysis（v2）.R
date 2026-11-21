@@ -5,11 +5,6 @@ if (!dir.exists("data/raw") && dir.exists("../data/raw")) setwd("..")
 # =============================================================================
 
 # ---- 0. Install missing packages (first run on a new computer only) ---------
-# Install the packages once on a new computer: remove the "# " at the start of
-# the three lines below and run them.
-# install.packages(c("tidyverse", "broom", "car", "sandwich", "pROC", "ggrepel",
-#                    "patchwork", "scales", "kableExtra", "knitr", "rmarkdown",
-#                    "ragg", "systemfonts"))
 
 # ---- 1. Packages ------------------------------------------------------------
 suppressPackageStartupMessages({
@@ -23,7 +18,6 @@ suppressPackageStartupMessages({
 })
 
 # ---- 2. Folder paths --------------------------------------------------------
-# All folders in one place; missing output folders are created below.
 paths <- list(
   raw     = "data/raw",
   clean   = "data/clean",
@@ -54,8 +48,6 @@ nominees <- tribble(
   2020,  "dem",  "^BIDEN",
   2020,  "rep",  "^TRUMP"
 )
-
-# Saved so that the report quotes exactly the thresholds used here.
 saveRDS(
   list(window_days = window_days, min_polls_pollster = min_polls_pollster,
        min_polls_average = min_polls_average, min_polls_figure1 = min_polls_figure1),
@@ -64,7 +56,6 @@ saveRDS(
 
 # ---- 4. Colours -------------------------------------------------------------
 # Colour meaning is fixed: red = Republican side, blue = Democratic side.
-# Years never use red/blue (panels, shapes or grey/orange instead).
 pal <- list(
   div = c("#d43325", "#e45238", "#ef764f", "#fbb475", "#fff2ad",
           "#f4fad4", "#b8d7e9", "#7dacd1", "#4476b3"),
@@ -76,8 +67,7 @@ pal <- list(
   grid = "#e6e6e6"
 )
 
-# ---- 5. Journal ("SCI") figure style ----------------------------------------
-# Journal format: 89/120/183 mm widths, Arial (or Liberation Sans) 6-8 pt.
+# ---- 5. formal figure style ----------------------------------------
 sci_font <- local({
   fams <- unique(systemfonts::system_fonts()$family)
   if ("Arial" %in% fams) "Arial" else if ("Liberation Sans" %in% fams) "Liberation Sans" else "sans"
@@ -102,10 +92,6 @@ theme_sci <- function(base_size = 8, base_family = sci_font) {
       plot.margin       = margin(2, 3, 2, 2, "mm")
     )
 }
-
-# cairo_pdf needs XQuartz on a Mac; without it no PDF is written. Test whether
-# cairo_pdf really opens a device and, if not, use the Mac's built-in quartz PDF
-# device so the figures are always saved.
 cairo_works <- local({
   n_open <- length(dev.list())
   ok <- tryCatch({
@@ -123,7 +109,6 @@ pdf_device <- if (cairo_works) {
   pdf
 }
 
-# Vector PDF for the report + 600 dpi PNG and TIFF (LZW) for submission.
 save_sci <- function(plot, name, width_mm, height_mm) {
   base <- file.path(paths$figures, name)
   ggsave(paste0(base, ".pdf"), plot, width = width_mm, height = height_mm,
@@ -369,11 +354,9 @@ house <- tibble(
   mutate(
     t        = effect / se,
     p        = 2 * pt(-abs(t), df = df.residual(m2)),
-    # Holm correction for 35 simultaneous tests.
     p_holm   = p.adjust(p, method = "holm"),
     conf_low = effect - qt(0.975, df.residual(m2)) * se,
     conf_high = effect + qt(0.975, df.residual(m2)) * se,
-    # Simultaneous 95% intervals for all 35 effects (Bonferroni width).
     simul_low  = effect - qt(1 - 0.025 / k_pollster, df.residual(m2)) * se,
     simul_high = effect + qt(1 - 0.025 / k_pollster, df.residual(m2)) * se
   ) |>
