@@ -26,7 +26,7 @@ and whether this differs between 2012 and 2016;
 | Yetong | Sub-question (a); lean regression for (b) | Results (a), (b); Discussion |
 | Shenyu | Persistence and robust SEs for (b); sub-question (c); sensitivity analyses | Results (b), (c); Discussion |
 | Suhani | Cleaning, steps 1–6 (poll files), lines 1–164 of `R/01_clean.R` | Method; Introduction |
-| Sarah | Cleaning, steps 7–10 (results, joins, error definition), lines 165–277; repository, README, reproducibility | Executive summary |
+| Sarah | Cleaning, steps 7–10 (results, joins, error definition), lines 165–277 of `R/01_clean.R`; repository, README, reproducibility | Executive summary |
 
 ## Project structure
 
